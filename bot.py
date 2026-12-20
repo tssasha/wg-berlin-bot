@@ -83,8 +83,12 @@ def main():
 
     try:
         resp = requests.get(SEARCH_URL, headers=HEADERS, timeout=15)
+        print("Status code:", resp.status_code)
+        print("HTML length:", len(resp.text))
+        soup = BeautifulSoup(resp.text, "html.parser")
+        cards = soup.select("div.wgg_card.offer_list_item")
+        print("Found cards:", len(cards))
         if resp.status_code != 200:
-            print(f"Статус сайта: {resp.status_code}")
             return
     except Exception as e:
         print(f"Ошибка сети: {e}")
