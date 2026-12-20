@@ -1,0 +1,41 @@
+name: WG-Gesucht Bot
+
+on:
+  schedule:
+    # Запуск каждые 5 минут 
+    - cron: '*/5 * * * *'
+  workflow_dispatch: # позволяет запускать вручную кнопкой для теста
+
+permissions:
+  contents: write # нужно, чтобы бот мог сохранять файл seen_ads.txt
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Скачать код репозитория
+        uses: actions/checkout@v4
+
+      - name: Установить Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Установить зависимости
+        run: pip install requests beautifulsoup4
+
+      - name: Запустить бота
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          SEARCH_URL: ${{ secrets.SEARCH_URL }}
+        run: python bot.py
+
+      - name: Сохранить seen_ads.txt обратно в репозиторий
+        run: |
+          if [ -f seen_ads.txt ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add seen_ads.txt
+            git diff --quiet && git diff --staged --quiet || (git commit -m "Update seen ads" && git push)
+          fi
