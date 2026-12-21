@@ -1,7 +1,9 @@
 import os
 import re
 import time
+from html import escape
 from datetime import datetime
+from urllib.parse import urljoin
 import requests
 from bs4 import BeautifulSoup
 
@@ -86,7 +88,7 @@ def main():
         print("Status code:", resp.status_code)
         print("HTML length:", len(resp.text))
         soup = BeautifulSoup(resp.text, "html.parser")
-        cards = soup.select("div.wgg_card.offer_list_item")
+        cards = soup.select("a.wgg-list-card.offer_list_item")
         print("Found cards:", len(cards))
         if resp.status_code != 200:
             return
@@ -95,7 +97,7 @@ def main():
         return
 
     soup = BeautifulSoup(resp.text, "html.parser")
-    cards = soup.select("div.wgg_card.offer_list_item")
+    cards = soup.select("a.wgg-list-card.offer_list_item")
 
     new_count = 0
     for card in cards:
@@ -103,16 +105,17 @@ def main():
         if not ad_id or ad_id in seen_ids:
             continue
 
+        title_el = card.select_one("h2.card-offer-title")
+        link = card.get("href")
+        if not title_el or not link:
+            continue
+
+        title = title_el.get_text(strip=True)
+        link = urljoin("https://www.wg-gesucht.de", link)
         seen_ids.add(ad_id)
         if is_first_run:
             continue
 
-        title_el = card.select_one("h3.truncate_title a")
-        if not title_el:
-            continue
-
-        title = title_el.get_text(strip=True)
-        link = "https://www.wg-gesucht.de" + title_el.get("href", "")
         card_text = card.get_text(" ", strip=True)
         card_text_lower = card_text.lower()
 
@@ -134,10 +137,10 @@ def main():
         date_str = " - ".join(dates) if dates else "не указаны"
 
         message = (
-            f"<b>{title}</b>\n\n"
+            f"<b>{escape(title)}</b>\n\n"
             f"Цена: {price} | Площадь: {size}\n"
             f"Даты: {date_str}{pluses_str}\n\n"
-            f"<a href='{link}'>Открыть объявление</a>"
+            f"<a href='{escape(link, quote=True)}'>Открыть объявление</a>"
         )
         send_telegram(message)
         new_count += 1
