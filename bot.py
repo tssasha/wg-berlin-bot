@@ -97,6 +97,7 @@ def fetch_ad_details(url: str) -> str:
     """Скачивает текст описания с самой страницы объявления."""
     try:
         resp = requests.get(url, headers=HEADERS, timeout=15)
+        print("resp:", resp)
         if resp.status_code != 200:
             return ""
         soup = BeautifulSoup(resp.text, "html.parser")
@@ -136,6 +137,7 @@ def generate_personalized_message(title: str, ad_text: str) -> str:
     }
     try:
         r = requests.post(url, json=payload, timeout=20)
+        print("Gemini API response:", r)
         if r.status_code == 200:
             data = r.json()
             return data["candidates"][0]["content"]["parts"][0]["text"].strip()
@@ -202,6 +204,7 @@ def main():
 
         ad_text = fetch_ad_details(link)
         reply_draft = generate_personalized_message(title, ad_text)
+        print(ad_text[:200] + "..." if ad_text else "No ad text fetched.")
         print(f"Generated reply draft: {reply_draft}" if reply_draft else "No reply draft generated.")
 
         safe_title = html.escape(title)
