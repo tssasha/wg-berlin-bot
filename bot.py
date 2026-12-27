@@ -137,10 +137,10 @@ def generate_personalized_message(title: str, ad_text: str) -> str:
     }
     try:
         r = requests.post(url, json=payload, timeout=20)
-        print("Gemini API response:", r)
         if r.status_code == 200:
             data = r.json()
             return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+        print(f"Gemini API error ({r.status_code}): {r.text[:1000]}")
     except Exception as e:
         print(f"Ошибка Gemini API: {e}")
     return ""
