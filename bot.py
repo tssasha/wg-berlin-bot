@@ -1,7 +1,7 @@
 import os
 import re
 import time
-from html import escape
+import html
 from datetime import datetime
 from urllib.parse import urljoin
 import requests
@@ -11,6 +11,7 @@ from bs4 import BeautifulSoup
 TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
 CHAT_ID = os.environ["CHAT_ID"]
 SEARCH_URL = os.environ["SEARCH_URL"]
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 
 SEEN_FILE = "seen_ads.txt"
 
@@ -28,6 +29,19 @@ HEADERS = {
 }
 
 HIGHLIGHT_WORDS = ["unbefristet", "balkon", "altbau", "neubau", "aufzug", "anmeldung"]
+
+MY_PROFILE = (
+    """Hi guys!
+    My name is Sasha. I’m 26, and I’m really excited to move back to Berlin! I lived here for three years, and now I’m returning after a year in Weimar and a semester in Vienna. I’m currently working as a software developer while finishing up my Master’s degree in Human-Computer Interaction (HCI) at Bauhaus-Universität Weimar.
+    I’m looking for a long-term room (unbefristet or at least 6 months) starting around mid-February or early March. Your place looks great, and the location would be a really good fit for me!
+    A little bit about me: since I’ve been living in Germany for the past few years, I’m very used to WG life and really value cleanliness and mutual respect. I’m non-smoking, tidy, and organized. I speak fluent English, and while my German is still quite basic, I understand a fair bit and would love to keep improving it.
+    In my free time, I love dancing and practicing yoga, watching TV shows, or just chilling in my room working on my projects or wrapping up my studies. I don't cook massive meals all day long — usually just a nice dinner in the evening.
+    I really value a good balance in a WG: I respect everyone’s personal space and quiet time, especially during the workweek, but I’d also love a friendly atmosphere where we can occasionally catch up in the kitchen, watch a movie together, or share a tea or a beer in the evening.
+    Financially, everything is fully secured through my developer job and savings, so rent is not an issue at all (and I can provide all the usual documents if needed).
+    I’m currently in Vienna until mid-February, so I’d be happy to jump on an online call via Zoom, WhatsApp, or Teams whenever it suits you — and I can also come by in person once I’m back.
+    Looking forward to hearing from you!
+    Cheers, Sasha"""
+)
 
 def load_seen() -> set:
     if not os.path.exists(SEEN_FILE):
@@ -78,6 +92,56 @@ def check_dates(dates_str_list: list) -> bool:
             return False
 
     return True
+
+def fetch_ad_details(url: str) -> str:
+    """Скачивает текст описания с самой страницы объявления."""
+    try:
+        resp = requests.get(url, headers=HEADERS, timeout=15)
+        if resp.status_code != 200:
+            return ""
+        soup = BeautifulSoup(resp.text, "html.parser")
+        # Основной блок текста объявления на WG-Gesucht
+        desc_block = soup.select_one("#ad_description_text")
+        if not desc_block:
+            return ""
+        return desc_block.get_text(" ", strip=True)[:2500]  # ограничиваем длину
+    except Exception:
+        return ""
+
+def generate_personalized_message(title: str, ad_text: str) -> str:
+    """Generates a short, personalized reply using Gemini API."""
+    if not GEMINI_API_KEY or not ad_text:
+        return ""
+
+    prompt = (
+        f"You are writing a message on behalf of Sasha to apply for a WG room in Berlin (WG-Gesucht).\n"
+        f"Write the message in English language.\n\n"
+        f"Rules:\n"
+        f"- Keep the tone warm, natural, and casual (like 'Hi guys! ... Cheers, Sasha'). No stiff corporate phrasing or clichés like 'I am very interested in your lovely room'.\n"
+        f"- Adapt Sasha's profile below so it sounds like a real person replying directly to this specific ad.\n"
+        f"- Reference 1–2 concrete details from the ad (e.g., flatmates' hobbies, vibe, neighborhood, pets, kitchen/living room).\n"
+        f"- Check carefully if the ad contains a 'secret word' or a specific question to answer at the start/end, and make sure to include it.\n"
+        f"- Length: concise (about 2–3 short paragraphs, max 120–160 words). No subject line — output only the message text.\n\n"
+        f"Sasha's profile:\n{MY_PROFILE}\n\n"
+        f"Listing title: {title}\n"
+        f"Listing text:\n{ad_text}"
+    )
+
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
+    )
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}]
+    }
+    try:
+        r = requests.post(url, json=payload, timeout=20)
+        if r.status_code == 200:
+            data = r.json()
+            return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+    except Exception as e:
+        print(f"Ошибка Gemini API: {e}")
+    return ""
 
 def main():
     is_first_run = not os.path.exists(SEEN_FILE)
@@ -136,15 +200,24 @@ def main():
         pluses_str = f"\nПлюсы: {', '.join(found_pluses)}" if found_pluses else ""
         date_str = " - ".join(dates) if dates else "не указаны"
 
+        ad_text = fetch_ad_details(link)
+        reply_draft = generate_personalized_message(title, ad_text)
+
+        safe_title = html.escape(title)
         message = (
-            f"<b>{escape(title)}</b>\n\n"
+            f"<b>{safe_title}</b>\n\n"
             f"Цена: {price} | Площадь: {size}\n"
             f"Даты: {date_str}{pluses_str}\n\n"
-            f"<a href='{escape(link, quote=True)}'>Открыть объявление</a>"
+            f"<a href='{link}'>Открыть объявление</a>"
         )
+
+        if reply_draft:
+            safe_draft = html.escape(reply_draft)
+            message += f"\n\n<b>Готовый отклик (нажми, чтобы скопировать):</b>\n<code>{safe_draft}</code>"
+
         send_telegram(message)
         new_count += 1
-        time.sleep(1)
+        time.sleep(1.5)
 
     save_seen(seen_ids)
     if is_first_run:
