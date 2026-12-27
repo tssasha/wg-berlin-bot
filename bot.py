@@ -202,6 +202,7 @@ def main():
 
         ad_text = fetch_ad_details(link)
         reply_draft = generate_personalized_message(title, ad_text)
+        print(f"Generated reply draft: {reply_draft}" if reply_draft else "No reply draft generated.")
 
         safe_title = html.escape(title)
         message = (
